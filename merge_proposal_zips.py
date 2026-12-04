@@ -617,7 +617,7 @@ def excel_sheets(path: str | Path) -> list[str]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         with pd.ExcelFile(path, engine=engine) as excel:
-            return list(excel.sheet_names)
+            return [str(name) for name in excel.sheet_names]
 
 
 def read_excel_raw(path: str | Path, sheet: str, na_strings: Sequence[str] = (),
@@ -701,7 +701,7 @@ class ErrorLog:
         self.columns = list(ERROR_COLUMNS)
         self.rows: list[dict[str, Any]] = []
         # factor levels of the level column, in R's order of appearance
-        self.levels = ["ERROR", "WARNING", "INFO"]
+        self.levels: list[Any] = ["ERROR", "WARNING", "INFO"]
 
     def append(self, row: Mapping[str, Any]) -> None:
         for column in row:
@@ -1213,7 +1213,10 @@ def parseGenbankAccessions(table: Table, accessionCol: str,
                 row.update({accessionCol: item, "accession_index": index})
                 invalid.append(row)
                 continue
-            full = re.search(r"[^:]+$", item).group(0)
+            # pattern ends in [^:()]+ and an optional "(n.n)", so this always matches
+            full_match = re.search(r"[^:]+$", item)
+            assert full_match is not None
+            full = full_match.group(0)
             range_match = re.search(r"(?<=\()[0-9]+\.[0-9]+(?=\))", full)
             segment = re.match(r"^[^:]+(?=:)", item)
             accession = re.sub(r" ?\([0-9]+\.[0-9]+\)", "", full, count=1).strip()
@@ -1378,7 +1381,7 @@ def load_reference() -> None:
             if not is_na(row.get(column)):
                 row[column] = int(float(row[column]))
     # fread(key="taxnode_id") sorts the reference at load time
-    taxonomy.rows.sort(key=lambda row: row.get("taxnode_id") if not is_na(row.get("taxnode_id")) else -1)
+    taxonomy.rows.sort(key=lambda row: -1 if is_na(row.get("taxnode_id")) else row["taxnode_id"])
     print(f"Previous taxa: {len(taxonomy.rows)} {len(taxonomy.columns)}  from  {taxonomy_filename} ")
     if "host_source" not in taxonomy.columns:
         print("WARNING: no host_source column in taxonomy_node dump!!! (Adding)")
@@ -1795,7 +1798,9 @@ def scan_for_proposals() -> dict[str, dict[str, Any]]:
             raise RStop("duplicate 'row.names' are not allowed (non-unique value when setting "
                         f"'row.names': '{code}')")
         # prioritize the xlsx basename for zip file naming and reporting
-        basename = xlsx["basename"] if xlsx else docx["basename"]
+        source = xlsx or docx  # every merged key has an xlsx, a docx or both
+        assert source is not None
+        basename = source["basename"]
         proposals[code] = {
             "code": code, "path": key[1], "scAbbrev": key[2],
             "xlsxpath": xlsx["xlsxpath"] if xlsx else None,
@@ -2576,9 +2581,11 @@ def merge_and_order_changes(changes: Mapping[str, list[dict[str, Any]]]) -> list
     ##### sort merged actions #####
     def sort_key(item: tuple[int, dict[str, Any]]) -> tuple:
         index, row = item
-        action_order, sub_rank = ACTION_ORDER.get(row.get(".action"), (None, None))
+        action = row.get(".action")
+        action_order, sub_rank = (ACTION_ORDER.get(action, (None, None)) if isinstance(action, str)
+                                  else (None, None))
         rank_id = None if is_na(row.get("rank")) else dbCvMapList["rank"].get(row["rank"])
-        rank_order = (None if (is_na(rank_id) or action_order is None)
+        rank_order = (None if (rank_id is None or is_na(rank_id) or action_order is None)
                       else rank_id * (1 if action_order > 0 else -1))
         return (action_order is None, action_order or 0, rank_order is None, rank_order or 0,
                 sub_rank is None, sub_rank or 0, index)
@@ -2860,7 +2867,7 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
         """matchDf[order(msl_release_num, decreasing=T)[1],]"""
         best = rows[0]
         for row in rows[1:]:
-            if row.get("msl_release_num") > best.get("msl_release_num"):
+            if row["msl_release_num"] > best["msl_release_num"]:
                 best = row
         return best
 
@@ -3215,7 +3222,7 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                         ("genomeCoverage", "Genome coverage", "CREATE.SPECIES_NO_GENOME_COVERAGE"),
                         ("molecule", "Genome composition", "CREATE.SPECIES_NO_GENOME_COMPOSITION")):
                     value = cur.get(column)
-                    if (is_na(value) or not re.search(r"[^\W_]", value)
+                    if (value is None or is_na(value) or not re.search(r"[^\W_]", value)
                             or re.search(r"please.*select", value, re.I)):
                         log_change_error(cur, "ERROR", error,
                                          f"Change={ACT}, but proposed species is missing '{label}'")
@@ -3848,7 +3855,7 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                     if len(pending) == 1:
                         pendingDestChange = pending[0]
                         destNewTaxa = newMSL.named(pendingDestChange.get(".srcTaxon"))
-                    if len(pending) == 1 and len(destNewTaxa) == 1:
+                    if pendingDestChange is not None and len(destNewTaxa) == 1:
                         # found it, under its current name
                         pendingDestNotes = paste0(
                             "line ", pendingDestChange.get(".linenum"), " does a '",
@@ -4243,7 +4250,8 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
         if not is_na(merged.get(".merge_pending_name")):
             pendingName = merged[".merge_pending_name"]
             pendingRank = merged.get(".merge_pending_rank")
-            appliedChange = appliedRenameMoves.get(merged.get(".merge_pending_row"))
+            pendingRow = merged.get(".merge_pending_row")
+            appliedChange = appliedRenameMoves.get(pendingRow) if pendingRow is not None else None
             pendingSucceeded = (appliedChange is not None
                                 and appliedChange["taxnode_id"] == merged.get(".merge_pending_taxnode_id")
                                 and appliedChange["name"] == pendingName
@@ -4363,7 +4371,7 @@ def sql_value_nullable(value: Any) -> str:
 
 def export_sql() -> None:
     """Write the MariaDB load and post-load maintenance script."""
-    sql_msl_num = newMSL.rows[0].get("msl_release_num")
+    sql_msl_num = newMSL.rows[0]["msl_release_num"]
     msl = rstr(sql_msl_num)
     previous_msl = rstr(sql_msl_num - 1)
     sql_tree_id = sorted({rstr(row.get("tree_id")) for row in newMSL.rows
