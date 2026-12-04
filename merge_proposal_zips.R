@@ -5023,7 +5023,7 @@ apply_changes = function(changesDf) {
           if(srcTaxonName == destTaxonName) {
             log_change_error(curChangeDf, "ERROR", "CHANGE_RANK.SAME_NAME", 
                              errorStr=paste0("Change=",toupper(curChangeDf$.action),", but current and proposed names are the same."), 
-                             notes=paste0("current name=[",srcTaxonRank,"]", srcTaxonNameprevDestParent$out_filename, " and proposed name [",destTaxonRank,"]",destTaxonName)
+                             notes=paste0("current name=[",srcTaxonRank,"]", srcTaxonName, " and proposed name [",destTaxonRank,"]",destTaxonName)
             )
           }
       }
