@@ -5,10 +5,10 @@
 # USAGE: bash create_conda.sh   (from anywhere; the env goes in the repo root)
 #
 # All packages come from conda-forge, so nothing is compiled from CRAN source.
-# R is pinned to 4.3.x: the testResults baselines were made with R 4.3.1 on
-# Linux, but on macOS arm64 R 4.3.1 can't be installed with qdapTools (its
-# dependency r-xml needs icu 75, and the r-base 4.3.1 builds need icu 72-73),
-# so the solver picks 4.3.3 there.
+# R is pinned to 4.3.x, which solves to R 4.3.3 on both Linux and macOS
+# arm64; the testResults baselines pass with it. (R 4.3.1 can't be installed
+# with qdapTools on macOS arm64: its dependency r-xml needs icu 75, and the
+# r-base 4.3.1 builds need icu 72-73.)
 #
 # The Python env is separate: conda env create -f environment.python.yml
 #
