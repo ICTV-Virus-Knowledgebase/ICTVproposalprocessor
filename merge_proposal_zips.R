@@ -679,6 +679,30 @@ accession_keys <- function(accessionList) {
   unique(keys[!is.na(keys) & grepl("[0-9]", keys)])
 }
 
+# GenBank accession formats, each with an optional .version ("PV450503.1"),
+# as in merge_proposal_zips.py. Use with perl=TRUE.
+ACCESSION_FORMAT = paste0(
+  "^(?:",
+  "[A-Z]{1}[0-9]{5}",       # 1 letter + 5 digits: U12345
+  "|[A-Z]{2}[0-9]{6}",      # 2 letters + 6 digits: AF123456
+  "|[A-Z]{2}[0-9]{8}",      # 2 letters + 8 digits
+  "|[A-Z]{4}[0-9]{8,10}",   # WGS/TSA/TLS: 4 letters + 2-digit version + 6-8 digits
+  "|[A-Z]{6}[0-9]{9,11}",   # WGS/TSA/TLS: 6 letters + 2-digit version + 7-9 digits
+  ")(?:[.][0-9]+)?$"        # optional .version
+)
+
+# accessions of a ;-separated [name:]accession list that match no GenBank format
+#   "RNA1: PV054127; RNA2: PPV054128" -> "PPV054128"
+# empty items and "pending" (reported as CREATE.PENDING_ACC) are skipped
+bad_accession_format <- function(accessionList) {
+  if(length(accessionList) == 0 || is.na(accessionList[1])) { return(character()) }
+  tokens = strsplit(as.character(accessionList[1]), ";", fixed=TRUE)[[1]]
+  values = vapply(tokens, normalize_accession_value, character(1), USE.NAMES=FALSE)
+  values = values[!is.na(values)]
+  values = values[!vapply(values, is_pending_accession, logical(1), USE.NAMES=FALSE)]
+  values[!grepl(ACCESSION_FORMAT, values, perl=TRUE)]
+}
+
 # for each of accessionLists, TRUE if it equals accession or shares any accession key with it
 accession_list_overlaps <- function(accessionLists, accession) {
   accessionLists = as.character(accessionLists)
@@ -2832,6 +2856,24 @@ qc_proposal = function(code, proposalDf) {
       }
     }  # for col
   } # for regex 
+
+  #
+  # each accession of a cell that passed XLSX.ACCESSION.NOT_A_LIST must have a
+  # GenBank accession format. Report only: the row is still processed.
+  #
+  listRegex = value_validation[value_validation$code == "XLSX.ACCESSION.NOT_A_LIST", "regex"][1]
+  for(i in which(!is.na(changeDf$exemplarAccession) & grepl(listRegex, changeDf$exemplarAccession))) {
+    badAccessions = bad_accession_format(changeDf$exemplarAccession[i])
+    if(length(badAccessions) > 0) {
+      log_error(code,linenum=rownames(changeDf)[i],
+                action=changeDf$change[i],actionOrder=actionOrder,
+                rank=changeDf$rank[i], taxon=changeDf$.changeTaxon[i],
+                levelStr="WARNING",errorCode="XLSX.ACCESSION.BAD_FORMAT",
+                errorStr="accession is not in GenBank accessions format",
+                notes=paste0("exemplarAccession:", changeDf$exemplarAccession[i],
+                             " ; bad: ", paste(badAccessions, collapse=",")))
+    }
+  }
   
   
   #

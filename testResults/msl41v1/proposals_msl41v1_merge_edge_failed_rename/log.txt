@@ -1,5 +1,5 @@
 # Rscript merge_proposal_zips.R --refDir=current_msl/msl41v1 --proposalsDir=testData/msl41v1/proposals_msl41v1_merge_edge_failed_rename --outDir=testResults/msl41v1/proposals_msl41v1_merge_edge_failed_rename --msl --qcTsvRegression=QC.regression.new.tsv 2>&1
-VERSION: msl41v1.20261031.0ab4232
+VERSION: msl41v1.20261119.452b163
 Previous taxa: 195370 34  from  current_msl/msl41v1/taxonomy_node_export.utf8.txt 
 WARNING: no host_source column in taxonomy_node dump!!! (Adding)
 # LOAD_PROPOSAL_DOCX( 2026.902F )
@@ -8,14 +8,14 @@ WARNING: no host_source column in taxonomy_node dump!!! (Adding)
 # LOADED:  2026.902F  XLS with  0  errors/warnings
 # LOADED:  2026.902F 
 # QC start: 2026.902F: proposal loaded (1 out of 1)
-# QCed:      2026.902F  with  0  errors/warnings
+# QCed:      2026.902F  with  1  errors/warnings
 changeList:  2026.902F 
-Wrote: OUTDIR/QC.summary.tsv (0 rows)
+Wrote: OUTDIR/QC.summary.tsv (1 rows)
 # MERGE PROC: 2026.902F with 22 changes  (1 out of 1)
 # DONE. MERGED 1  proposal(s), skipped 0 ; total changes: 22 
-# APPLIED:  22 changes from 2026.902F.N.v1.rename_fails  with ERROR:2 INFO:3 SUCCESS:21 
-# TOTAL  :  22 changes  from 1 proposals  with ERROR:2 INFO:3 SUCCESS:21 
-Wrote: OUTDIR/QC.summary.tsv (26 rows)
+# APPLIED:  22 changes from 2026.902F.N.v1.rename_fails  with ERROR:2 WARNING:1 INFO:3 SUCCESS:21 
+# TOTAL  :  22 changes  from 1 proposals  with ERROR:2 WARNING:1 INFO:3 SUCCESS:21 
+Wrote: OUTDIR/QC.summary.tsv (27 rows)
 Writing  testResults/msl41v1/proposals_msl41v1_merge_edge_failed_rename/msl.tsv 
 WROTE   testResults/msl41v1/proposals_msl41v1_merge_edge_failed_rename/msl.tsv (22687 rows)
 Writing  testResults/msl41v1/proposals_msl41v1_merge_edge_failed_rename/QC.docx_summary.tsv 

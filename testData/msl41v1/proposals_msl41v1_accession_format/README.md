@@ -1,6 +1,6 @@
 # proposals_msl41v1_accession_format
 
-Regression test for the GenBank accession-format check in `merge_proposal_zips.py` (WARNING `XLSX.ACCESSION.BAD_FORMAT`, 2026-12-08). Only the Python script has the check so far; `merge_proposal_zips.R` doesn't. The proposals are MSL42 submissions whose exemplar accessions aren't GenBank accessions: the ones in `docs/msl42/error_proposals_not_edited/README.md` that started the check, and the two that give RefSeq accessions.
+Regression test for the GenBank accession-format check in `merge_proposal_zips.py` and `merge_proposal_zips.R` (WARNING `XLSX.ACCESSION.BAD_FORMAT`, 2026-12-08; ported to R on 2026-12-09). The proposals are MSL42 submissions whose exemplar accessions aren't GenBank accessions: the ones in `docs/msl42/error_proposals_not_edited/README.md` that started the check, and the two that give RefSeq accessions.
 
 Run it against `current_msl/msl41v1`:
 
@@ -27,6 +27,6 @@ After the other `exemplarAccession` rules, each accession of a cell that passes 
 
 ## Expected result
 
-- Python: 20 `XLSX.ACCESSION.BAD_FORMAT` WARNINGs, on the rows above, and no other row gets one. All 208 changes apply; the log ends with `TOTAL  : 208 changes  from 7 proposals  with ERROR:18 WARNING:20 INFO:27 SUCCESS:208`.
+- 20 `XLSX.ACCESSION.BAD_FORMAT` WARNINGs, on the rows above, and no other row gets one. All 208 changes apply. R's log ends with `TOTAL  : 208 changes  from 7 proposals  with ERROR:18 WARNING:20 INFO:25 SUCCESS:208`; Python's has `INFO:27` (the two `XLSX.CODE_MISS` rows below).
 - The other messages have nothing to do with the check: 2026.005A's 17 `CREATE.SPECIES_NO_GENOME_COVERAGE` ERRORs and 25 INFOs, 2026.015M row 24's `CREATE.DUP_ACC` (Joá virus, already in *Phlebovirus limboense*), and Python's `XLSX.CODE_MISS` INFO for 2026.005D and 2026.013S (`PYTHON_ONLY` `modern_header_code`).
-- R: the same rows without the 20 WARNINGs, until the check is ported.
+- R and Python give identical `BAD_FORMAT` rows; their QC files differ only by Python's two `XLSX.CODE_MISS` rows.
