@@ -1,0 +1,80 @@
+# Rscript merge_proposal_zips.R --refDir=current_msl/msl41v1 --proposalsDir=testData/msl41v1/proposals_msl41v1_accession_format --outDir=testResults/msl41v1/proposals_msl41v1_accession_format --msl --qcTsvRegression=QC.regression.new.tsv 2>&1
+VERSION: msl41v1.20261119.452b163
+Previous taxa: 195370 34  from  current_msl/msl41v1/taxonomy_node_export.utf8.txt 
+WARNING: no host_source column in taxonomy_node dump!!! (Adding)
+# LOAD_PROPOSAL_DOCX( 2026.004F )
+# LOADED:  2026.004F  DOCX with  0  errors/warnings
+# LOAD_PROPOSAL( 2026.004F , NA )
+# LOADED:  2026.004F  XLS with  0  errors/warnings
+# LOADED:  2026.004F 
+# QC start: 2026.004F: proposal loaded (1 out of 7)
+# QCed:      2026.004F  with  0  errors/warnings
+# LOAD_PROPOSAL_DOCX( 2026.005A )
+# LOADED:  2026.005A  DOCX with  0  errors/warnings
+# LOAD_PROPOSAL( 2026.005A , NA )
+# LOADED:  2026.005A  XLS with  0  errors/warnings
+# LOADED:  2026.005A 
+# QC start: 2026.005A: proposal loaded (2 out of 7)
+# QCed:      2026.005A  with  0  errors/warnings
+# LOAD_PROPOSAL_DOCX( 2026.005D )
+# LOADED:  2026.005D  DOCX with  0  errors/warnings
+# LOAD_PROPOSAL( 2026.005D , NA )
+# LOADED:  2026.005D  XLS with  0  errors/warnings
+# LOADED:  2026.005D 
+# QC start: 2026.005D: proposal loaded (3 out of 7)
+# QCed:      2026.005D  with  0  errors/warnings
+# LOAD_PROPOSAL_DOCX( 2026.007M )
+# LOADED:  2026.007M  DOCX with  0  errors/warnings
+# LOAD_PROPOSAL( 2026.007M , NA )
+# LOADED:  2026.007M  XLS with  0  errors/warnings
+# LOADED:  2026.007M 
+# QC start: 2026.007M: proposal loaded (4 out of 7)
+# QCed:      2026.007M  with  0  errors/warnings
+# LOAD_PROPOSAL_DOCX( 2026.007P )
+# LOADED:  2026.007P  DOCX with  0  errors/warnings
+# LOAD_PROPOSAL( 2026.007P , NA )
+# LOADED:  2026.007P  XLS with  0  errors/warnings
+# LOADED:  2026.007P 
+# QC start: 2026.007P: proposal loaded (5 out of 7)
+# QCed:      2026.007P  with  0  errors/warnings
+# LOAD_PROPOSAL_DOCX( 2026.013S )
+# LOADED:  2026.013S  DOCX with  0  errors/warnings
+# LOAD_PROPOSAL( 2026.013S , NA )
+# LOADED:  2026.013S  XLS with  0  errors/warnings
+# LOADED:  2026.013S 
+# QC start: 2026.013S: proposal loaded (6 out of 7)
+# QCed:      2026.013S  with  0  errors/warnings
+# LOAD_PROPOSAL_DOCX( 2026.015M )
+# LOADED:  2026.015M  DOCX with  0  errors/warnings
+# LOAD_PROPOSAL( 2026.015M , NA )
+# LOADED:  2026.015M  XLS with  0  errors/warnings
+# LOADED:  2026.015M 
+# QC start: 2026.015M: proposal loaded (7 out of 7)
+# QCed:      2026.015M  with  0  errors/warnings
+changeList:  2026.004F 2026.005A 2026.005D 2026.007M 2026.007P 2026.013S 2026.015M 
+Wrote: OUTDIR/QC.summary.tsv (0 rows)
+# MERGE PROC: 2026.004F with 18 changes  (1 out of 7)
+# MERGE PROC: 2026.005A with 86 changes  (2 out of 7)
+# MERGE PROC: 2026.005D with 44 changes  (3 out of 7)
+# MERGE PROC: 2026.007M with 7 changes  (4 out of 7)
+# MERGE PROC: 2026.007P with 1 changes  (5 out of 7)
+# MERGE PROC: 2026.013S with 29 changes  (6 out of 7)
+# MERGE PROC: 2026.015M with 23 changes  (7 out of 7)
+# DONE. MERGED 7  proposal(s), skipped 0 ; total changes: 208 
+# APPLIED:  18 changes from 2026.004F.N.v2.Pandomollivirales_1nord_2nfam_3ngen_12nsp  with SUCCESS:18 
+# APPLIED:  86 changes from 2026.005A.N.v1.Texereviria_1nr  with ERROR:17 INFO:25 SUCCESS:86 
+# APPLIED:  44 changes from 2026.005D.N.v1.Parvoviridae_42ns  with SUCCESS:44 
+# APPLIED:   7 changes from 2026.007M.N.v1.Jingchuviruses_4nsp_2ng_nf  with SUCCESS:7 
+# APPLIED:   1 changes from 2026.007P.N.v1.Fimoviridae_1nsp  with SUCCESS:1 
+# APPLIED:  29 changes from 2026.013S.N.v1.Dicistroviridae_29nsp  with SUCCESS:29 
+# APPLIED:  23 changes from 2026.015M.N.v2.Phenuiviridae_23nsp  with ERROR:1 SUCCESS:23 
+# TOTAL  : 208 changes  from 7 proposals  with ERROR:18 INFO:25 SUCCESS:208 
+Wrote: OUTDIR/QC.summary.tsv (251 rows)
+Writing  testResults/msl41v1/proposals_msl41v1_accession_format/msl.tsv 
+WROTE   testResults/msl41v1/proposals_msl41v1_accession_format/msl.tsv (22848 rows)
+Writing  testResults/msl41v1/proposals_msl41v1_accession_format/QC.docx_summary.tsv 
+WROTE   testResults/msl41v1/proposals_msl41v1_accession_format/QC.docx_summary.tsv (7)
+Writing  testResults/msl41v1/proposals_msl41v1_accession_format/msl_load.sql 
+Writing out_* updates for prevMSL
+WROTE    testResults/msl41v1/proposals_msl41v1_accession_format/msl_load.sql 
+# COMPLETED.

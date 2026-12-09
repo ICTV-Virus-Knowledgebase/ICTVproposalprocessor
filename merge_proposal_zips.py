@@ -1156,6 +1156,34 @@ def accession_key(accession: str) -> str:
     return re.sub(r"[.][0-9]*$", "", accession, count=1)
 
 
+# Accession number must be formatted per Genbank Accession format guidelines.
+ACCESSION_FORMAT = re.compile(r"""
+    (?:
+        [A-Z]{1}[0-9]{5}            # 1 letter + 5 digits (should there be a {1} after [A-Z]?)
+      | [A-Z]{2}[0-9]{6}            # 2 letters + 6 digits
+      | [A-Z]{2}[0-9]{8}            # 2 letters + 8 digits
+      | [A-Z]{4}[0-9]{8,10}         # WGS/TSA/TLS: 4 letters + 2-digit version + 6-8 digits
+      | [A-Z]{6}[0-9]{9,11}         # WGS/TSA/TLS: 6 letters + 2-digit version + 7-9 digits
+    )
+    (?:[.][0-9]+)?                  # versions are okay, will be stripped out anyways
+""", re.X)
+
+
+def bad_accession_format(accessionList: Any) -> list[str]:
+    """Accessions of a ;-separated [name:]accession list that match no accession format."""
+    # Store wrongly formatted accession.
+    bad: list[str] = []
+    if is_na(accessionList):
+        return bad
+    for token in rstr(accessionList).split(";"):
+        value = normalize_accession_value(token)
+        if is_na(value) or is_pending_accession(value):
+            continue
+        if not ACCESSION_FORMAT.fullmatch(value):
+            bad.append(value)
+    return bad
+
+
 def accession_keys(accessionList: Any) -> list[str]:
     if is_na(accessionList):
         return []
@@ -2353,6 +2381,22 @@ def qc_proposal(code: str, proposalDf: list[list[Any]]) -> dict[str, Any]:
             if matches:
                 log_rows(matches, validation["class"], validation["code"], validation["warn"],
                          [column + ":" + row[column] for row in matches])
+
+    # Each accession of a cell that passed XLSX.ACCESSION.NOT_A_LIST must have
+    # an accession format; the row is kept, as for NOT_A_LIST
+    listPattern = re.compile(next(v["regex"] for v in VALUE_VALIDATION
+                                  if v["code"] == "XLSX.ACCESSION.NOT_A_LIST"))
+    badFormat = [(row, bad_accession_format(row["exemplarAccession"]))
+                 for row in changeDf
+                 if not is_na(row["exemplarAccession"])
+                 and listPattern.search(row["exemplarAccession"])]
+    badFormat = [(row, bad) for row, bad in badFormat if bad]
+    if badFormat:
+        log_rows([row for row, _ in badFormat],
+                 "WARNING", "XLSX.ACCESSION.BAD_FORMAT",
+                 "accession is not in GenBank accessions format",
+                 ["exemplarAccession:" + row["exemplarAccession"] + " ; bad: " + ",".join(bad)
+                  for row, bad in badFormat])
 
     #### QC controlled vocabularies ####
     # convert "please select" to NA
