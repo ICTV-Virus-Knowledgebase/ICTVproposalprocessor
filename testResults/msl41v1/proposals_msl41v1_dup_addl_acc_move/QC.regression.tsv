@@ -1,0 +1,3 @@
+subcommittee	code	docx	xlsx	row	change	rank	taxon	level	error	message	notes	scAbbrev	order
+Bacterial viruses (B) proposals	2026.912B	MISSING	2026.912B.N.v1.move_onto_A_isolate.xlsx	5	Move	species	Kayvirus G15	WARNING	MOVE.DUP_ADDL_ACC	Change=MOVE, accession number is an additional isolate (A) of an existing species in the VMR	accession=JX846613, existingSpecies=Silviavirus remus	NA	1
+Bacterial viruses (B) proposals	2026.912B	MISSING	2026.912B.N.v1.move_onto_A_isolate.xlsx	5	Move	species	Kayvirus G15	SUCCESS	MOVE.OK	Change=MOVE, applied successfully	MOVE species named 'Kayvirus G15' to species named 'Kayvirus G15' PROPOSED//CUR=[identical]Duplodnaviria;Heunggongvirae;Uroviricota;Caudoviricetes;Herelleviridae;Twortvirinae;Kayvirus;Kayvirus G15	NA	1

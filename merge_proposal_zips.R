@@ -718,7 +718,7 @@ accession_list_overlaps <- function(accessionLists, accession) {
   overlaps
 }
 
-find_vmr_accession_matches <- function(accession, exclude_taxnode_ids=c()) {
+find_vmr_accession_matches <- function(accession, exclude_taxnode_ids=c(), additional=NA) {
   if(!exists("vmrAccessions", envir=.GlobalEnv)) {
     return(character())
   }
@@ -732,6 +732,10 @@ find_vmr_accession_matches <- function(accession, exclude_taxnode_ids=c()) {
   exclude_taxnode_ids = exclude_taxnode_ids[!is.na(exclude_taxnode_ids)]
   if(length(exclude_taxnode_ids) > 0) {
     matches = matches & !(.GlobalEnv$vmrAccessions$taxnode_id %in% exclude_taxnode_ids)
+  }
+  # additional = NA: every record; TRUE: only "A" (additional isolate) records; FALSE: only exemplars
+  if(!is.na(additional)) {
+    matches = matches & (is_additional_isolate(.GlobalEnv$vmrAccessions$isolate_type) == additional)
   }
   
   unique(as.character(.GlobalEnv$vmrAccessions$species_name[matches]))
@@ -755,11 +759,55 @@ vmr_taxon_has_accession <- function(accession, taxnode_ids) {
   )
 }
 
+# isolate_type of each VMR record of these taxa that holds this accession
+vmr_isolate_types <- function(accession, taxnode_ids) {
+  if(!exists("vmrAccessions", envir=.GlobalEnv)) {
+    return(character())
+  }
+  keys = accession_keys(accession)
+  taxnode_ids = as.character(taxnode_ids[!is.na(taxnode_ids)])
+  if(length(keys) == 0 || length(taxnode_ids) == 0) {
+    return(character())
+  }
+  matches = (.GlobalEnv$vmrAccessions$accession_key %in% keys) &
+    (as.character(.GlobalEnv$vmrAccessions$taxnode_id) %in% taxnode_ids)
+  as.character(.GlobalEnv$vmrAccessions$isolate_type[matches & !is.na(matches)])
+}
+
+# For each newMSL row index: TRUE when that taxon matches this accession only through
+# VMR "A" records. That is an inherited taxon whose accession list no proposal in this
+# MSL has set, where the VMR holds every accession it shares with this list, for that
+# taxon, only as additional isolates (its taxonomy accession list is out of date: e.g.
+# JX846613 of Silviavirus remus). Each shared accession is judged on its own, so an
+# "A" record for one does not excuse another.
+dup_matches_only_additional_isolate <- function(newRowIdxs, accession) {
+  vapply(newRowIdxs, function(i) {
+    prevId = .GlobalEnv$newMSL$.prev_taxnode_id[i]
+    # created in this MSL: its accession is a proposal's exemplar
+    if(is.na(prevId)) { return(FALSE) }
+    # a proposal in this MSL set its exemplar, even to the same text
+    if(isTRUE(.GlobalEnv$newMSL$.exemplar_from_proposal[i])) { return(FALSE) }
+    curAccession = .GlobalEnv$curMSL$genbank_accession_csv[which(.GlobalEnv$curMSL$taxnode_id == prevId)]
+    # its accession list was changed in this MSL
+    if(length(curAccession) == 0 ||
+       !identical(as.character(curAccession[1]), as.character(.GlobalEnv$newMSL$genbank_accession_csv[i]))) {
+      return(FALSE)
+    }
+    sharedKeys = intersect(accession_keys(accession), accession_keys(.GlobalEnv$newMSL$genbank_accession_csv[i]))
+    if(length(sharedKeys) == 0) { return(FALSE) }
+    all(vapply(sharedKeys, function(key) {
+      types = vmr_isolate_types(key, prevId)
+      length(types) > 0 && all(is_additional_isolate(types))
+    }, logical(1)))
+  }, logical(1))
+}
+
 load_abolished_accessions <- function() {
   .GlobalEnv$abolishedAccessions = data.frame(
     accession=character(),
     species=character(),
     virus_name=character(),
+    isolate_type=character(),
     accession_key=character(),
     stringsAsFactors=FALSE
   )
@@ -791,10 +839,12 @@ load_abolished_accessions <- function() {
   }
   if(!("species" %in% names(abolishedDf))) { abolishedDf$species = NA_character_ }
   if(!("virus_name" %in% names(abolishedDf))) { abolishedDf$virus_name = NA_character_ }
+  # no isolate_type column: every abolished accession counts as an exemplar
+  if(!("isolate_type" %in% names(abolishedDf))) { abolishedDf$isolate_type = rep(NA_character_, nrow(abolishedDf)) }
 
   # one row per accession key, so lists and versioned values match like VMR accessions
   abolishedKeys = lapply(abolishedDf$accession, accession_keys)
-  abolishedDf = abolishedDf[rep(seq_len(nrow(abolishedDf)), lengths(abolishedKeys)), c("accession", "species", "virus_name")]
+  abolishedDf = abolishedDf[rep(seq_len(nrow(abolishedDf)), lengths(abolishedKeys)), c("accession", "species", "virus_name", "isolate_type")]
   abolishedDf$accession = str_trim(as.character(abolishedDf$accession))
   abolishedDf$accession_key = as.character(unlist(abolishedKeys))
   .GlobalEnv$abolishedAccessions = unique(abolishedDf)
@@ -803,7 +853,7 @@ load_abolished_accessions <- function() {
 }
 
 find_abolished_accession_matches <- function(accession) {
-  emptyDf = data.frame(accession=character(), species=character(), virus_name=character(), stringsAsFactors=FALSE)
+  emptyDf = data.frame(accession=character(), species=character(), virus_name=character(), isolate_type=character(), stringsAsFactors=FALSE)
   if(!exists("abolishedAccessions", envir=.GlobalEnv) || length(accession) == 0) {
     return(emptyDf)
   }
@@ -813,7 +863,7 @@ find_abolished_accession_matches <- function(accession) {
   }
 
   matches = .GlobalEnv$abolishedAccessions$accession_key %in% keys
-  unique(.GlobalEnv$abolishedAccessions[matches, c("accession", "species", "virus_name")])
+  unique(.GlobalEnv$abolishedAccessions[matches, c("accession", "species", "virus_name", "isolate_type")])
 }
 
 format_abolished_accession_matches <- function(matches) {
@@ -827,6 +877,12 @@ is_pending_accession <- function(accession) {
   accession = as.character(accession[1])
   if(is.na(accession) || accession == "") { return(FALSE) }
   grepl("\\bpending\\b", accession, ignore.case=TRUE)
+}
+
+# TRUE for a VMR "A" (additional isolate) record; anything else, NA included, counts as an exemplar
+is_additional_isolate <- function(isolate_type) {
+  isolate_type = toupper(str_trim(gsub('"', "", as.character(isolate_type))))
+  !is.na(isolate_type) & isolate_type == "A"
 }
 
 # ............... ictv_dump_legacy_file() ..................
@@ -3808,6 +3864,8 @@ apply_changes = function(changesDf) {
 
   .GlobalEnv$newMSL[,c(".split",".split_kept")] = FALSE
   .GlobalEnv$newMSL[,c(".split_code",".split_linenum",".split_actionOrder",".split_acc_used")] = NA_character_
+  # TRUE once a proposal in this MSL sets the taxon's exemplar accession
+  .GlobalEnv$newMSL[,".exemplar_from_proposal"] = FALSE
 
   # ABOLISH of a taxon with kids is deferred until all changes are applied
   .GlobalEnv$newMSL[,".abolish"] = FALSE
@@ -4180,13 +4238,24 @@ apply_changes = function(changesDf) {
       # check if accession number was used in a previous VMR but is no longer current
       #
       abolishedAccessionMatches = find_abolished_accession_matches(curChangeDf$exemplarAccession)
-      if(!pendingAccession && nrow(abolishedAccessionMatches)>0) {
+      abolishedIsAdditional = is_additional_isolate(abolishedAccessionMatches$isolate_type)
+      abolishedExemplarMatches = abolishedAccessionMatches[!abolishedIsAdditional,]
+      abolishedAdditionalMatches = abolishedAccessionMatches[abolishedIsAdditional,]
+      if(!pendingAccession && nrow(abolishedExemplarMatches)>0) {
         log_change_error(curChangeDf, "ERROR", "CREATE.ABOLISHED_ACC",
                          errorStr=paste0("Change=",toupper(curChangeDf$.action),", accession number was used previously and is no longer a current VMR accession"),
                          notes=paste0("accession=", curChangeDf$exemplarAccession, ", previousSpecies=",
-                                      format_abolished_accession_matches(abolishedAccessionMatches))
+                                      format_abolished_accession_matches(abolishedExemplarMatches))
         )
         next;
+      }
+      # an "A" (additional isolate) record in a previous VMR: report, but still create
+      if(!pendingAccession && nrow(abolishedAdditionalMatches)>0) {
+        log_change_error(curChangeDf, "WARNING", "CREATE.ABOLISHED_ADDL_ACC",
+                         errorStr=paste0("Change=",toupper(curChangeDf$.action),", accession number was an additional isolate (A) in a previous VMR and is no longer a current VMR accession"),
+                         notes=paste0("accession=", curChangeDf$exemplarAccession, ", previousSpecies=",
+                                      format_abolished_accession_matches(abolishedAdditionalMatches))
+        )
       }
 
       #
@@ -4204,14 +4273,28 @@ apply_changes = function(changesDf) {
       }
 
       isDupAccession = accession_list_overlaps(.GlobalEnv$newMSL$genbank_accession_csv, curChangeDf$exemplarAccession)
+      # a taxon that matches only through a VMR "A" record is an additional-isolate duplicate
+      dupIdx = which(isDupAccession)
+      isDupAccession[dupIdx[dup_matches_only_additional_isolate(dupIdx, curChangeDf$exemplarAccession)]] = FALSE
       vmrDupAccessionTaxa = character()
       if(sum(isDupAccession, na.rm=TRUE)==0) {
-        vmrDupAccessionTaxa = find_vmr_accession_matches(curChangeDf$exemplarAccession)
+        vmrDupAccessionTaxa = find_vmr_accession_matches(curChangeDf$exemplarAccession, additional=FALSE)
       }
       if(!pendingAccession && (sum(isDupAccession, na.rm=TRUE)>0 || length(vmrDupAccessionTaxa)>0)) {
         
         # unless this is a SPLIT doing a rename, but keeping the isolate/accession
+        # (the split exception covers the source's own accession, not one that a
+        # taxon created in this MSL, such as an earlier split child, now has,
+        # or that another species has as its VMR exemplar)
+        dupRowsAreSplitSource = FALSE
+        vmrOtherExemplarTaxa = character()
         if(splitReusesSourceAccession) {
+          dupRowsAreSplitSource = all(.GlobalEnv$newMSL$.prev_taxnode_id[which(isDupAccession)] %in% splitSourceTaxnodeIDs)
+          vmrOtherExemplarTaxa = find_vmr_accession_matches(curChangeDf$exemplarAccession, splitSourceTaxnodeIDs, additional=FALSE)
+        }
+        if(splitReusesSourceAccession &&
+           (!all(is.na(.GlobalEnv$curMSL$.split_acc_used[srcCurTaxonIdx])) ||
+            (dupRowsAreSplitSource && length(vmrOtherExemplarTaxa) == 0))) {
   
           # this is ok for a split to re-use an accession under a new or same name, but just once
           if( !is.na(.GlobalEnv$curMSL$.split_acc_used[srcCurTaxonIdx]) ) {
@@ -4233,6 +4316,15 @@ apply_changes = function(changesDf) {
                                       "; currentName=", srcTaxonName, "; proposedName=", destTaxonName)
               )
             } # tmi - accession reuse ok
+            # the reuse is allowed, but another segment may be another species' "A" record
+            vmrOtherAdditionalTaxa = find_vmr_accession_matches(curChangeDf$exemplarAccession, splitSourceTaxnodeIDs, additional=TRUE)
+            if(length(vmrOtherAdditionalTaxa)>0) {
+              log_change_error(curChangeDf, "WARNING", "CREATE.DUP_ADDL_ACC",
+                               errorStr=paste0("Change=",toupper(curChangeDf$.action),", accession number is an additional isolate (A) of an existing species in the VMR"),
+                               notes=paste0("accession=", curChangeDf$exemplarAccession, ", existingSpecies=",
+                                            paste(vmrOtherAdditionalTaxa, collapse="; "))
+              )
+            }
           }
         } # acc re-use in split
         else {
@@ -4247,7 +4339,10 @@ apply_changes = function(changesDf) {
                            errorStr=paste0("Change=",toupper(curChangeDf$.action),", a species with this accession number already exists"), 
                            notes=paste0("accession=", curChangeDf$exemplarAccession, ", existingSpecies=",
                                         if(sum(isDupAccession, na.rm=TRUE)>0) {
-                                          paste(.GlobalEnv$newMSL[isDupAccession,]$lineage, collapse="; ")
+                                          paste(c(.GlobalEnv$newMSL[isDupAccession,]$lineage,
+                                                  # the source matched, but another species' VMR exemplar blocked the reuse
+                                                  if(dupRowsAreSplitSource) { vmrOtherExemplarTaxa }),
+                                                collapse="; ")
                                         } else {
                                           paste(vmrDupAccessionTaxa, collapse="; ")
                                         })
@@ -4257,6 +4352,17 @@ apply_changes = function(changesDf) {
         } # acc re-use not in split
          
       } # acc re-use
+      else {
+        # an "A" (additional isolate) record in the VMR: report, but still create
+        vmrAdditionalTaxa = find_vmr_accession_matches(curChangeDf$exemplarAccession, additional=TRUE)
+        if(length(vmrAdditionalTaxa)>0) {
+          log_change_error(curChangeDf, "WARNING", "CREATE.DUP_ADDL_ACC",
+                           errorStr=paste0("Change=",toupper(curChangeDf$.action),", accession number is an additional isolate (A) of an existing species in the VMR"),
+                           notes=paste0("accession=", curChangeDf$exemplarAccession, ", existingSpecies=",
+                                        paste(vmrAdditionalTaxa, collapse="; "))
+          )
+        }
+      } # acc is an additional isolate
       
       # 
       # verify that PARENT taxon exists already in newMSL
@@ -4492,6 +4598,7 @@ apply_changes = function(changesDf) {
       # a new taxon is never the original of a split, even if its parent is
       newTaxon[1,c(".split",".split_kept")] = FALSE
       newTaxon[1,c(".split_code",".split_linenum",".split_actionOrder",".split_acc_used")] = NA_character_
+      newTaxon[1,".exemplar_from_proposal"] = FALSE
       
       # propagate alternate names/lineages
       if( !is.na(destParentTaxon$.otherLineage) ) {
@@ -4970,13 +5077,24 @@ apply_changes = function(changesDf) {
       # check if accession number was used in a previous VMR but is no longer current
       #
       abolishedAccessionMatches = find_abolished_accession_matches(curChangeDf$exemplarAccession)
-      if(nrow(abolishedAccessionMatches)>0) {
+      abolishedIsAdditional = is_additional_isolate(abolishedAccessionMatches$isolate_type)
+      abolishedExemplarMatches = abolishedAccessionMatches[!abolishedIsAdditional,]
+      abolishedAdditionalMatches = abolishedAccessionMatches[abolishedIsAdditional,]
+      if(nrow(abolishedExemplarMatches)>0) {
         log_change_error(curChangeDf, "ERROR", "MOVE.ABOLISHED_ACC",
                          errorStr=paste0("Change=",toupper(curChangeDf$.action),", accession number was used previously and is no longer a current VMR accession"),
                          notes=paste0("accession=", curChangeDf$exemplarAccession, ", previousSpecies=",
-                                      format_abolished_accession_matches(abolishedAccessionMatches))
+                                      format_abolished_accession_matches(abolishedExemplarMatches))
         )
         next;
+      }
+      # an "A" (additional isolate) record in a previous VMR: report, but still move
+      if(nrow(abolishedAdditionalMatches)>0) {
+        log_change_error(curChangeDf, "WARNING", "MOVE.ABOLISHED_ADDL_ACC",
+                         errorStr=paste0("Change=",toupper(curChangeDf$.action),", accession number was an additional isolate (A) in a previous VMR and is no longer a current VMR accession"),
+                         notes=paste0("accession=", curChangeDf$exemplarAccession, ", previousSpecies=",
+                                      format_abolished_accession_matches(abolishedAdditionalMatches))
+        )
       }
 
       #
@@ -4985,9 +5103,12 @@ apply_changes = function(changesDf) {
       #  !srcNewTarget - prevents checking against ourself
       #
       isDupAccession = (accession_list_overlaps(.GlobalEnv$newMSL$genbank_accession_csv, curChangeDf$exemplarAccession) & !srcNewTarget)
+      # a taxon that matches only through a VMR "A" record is an additional-isolate duplicate
+      dupIdx = which(isDupAccession)
+      isDupAccession[dupIdx[dup_matches_only_additional_isolate(dupIdx, curChangeDf$exemplarAccession)]] = FALSE
       vmrDupAccessionTaxa = character()
       if(sum(isDupAccession, na.rm=TRUE)==0) {
-        vmrDupAccessionTaxa = find_vmr_accession_matches(curChangeDf$exemplarAccession, srcPrevTaxnodeID)
+        vmrDupAccessionTaxa = find_vmr_accession_matches(curChangeDf$exemplarAccession, srcPrevTaxnodeID, additional=FALSE)
       }
       if(sum(isDupAccession, na.rm=TRUE)>0 || length(vmrDupAccessionTaxa)>0) {
         log_change_error(curChangeDf, "ERROR", "MOVE.DUP_ACC", 
@@ -5001,6 +5122,15 @@ apply_changes = function(changesDf) {
         )
         ## QQQ what proposal created this? (from this round? historically? Need a function: last_modified())
         next;
+      }
+      # an "A" (additional isolate) record of another species in the VMR: report, but still move
+      vmrAdditionalTaxa = find_vmr_accession_matches(curChangeDf$exemplarAccession, srcPrevTaxnodeID, additional=TRUE)
+      if(length(vmrAdditionalTaxa)>0) {
+        log_change_error(curChangeDf, "WARNING", "MOVE.DUP_ADDL_ACC",
+                         errorStr=paste0("Change=",toupper(curChangeDf$.action),", accession number is an additional isolate (A) of an existing species in the VMR"),
+                         notes=paste0("accession=", curChangeDf$exemplarAccession, ", existingSpecies=",
+                                      paste(vmrAdditionalTaxa, collapse="; "))
+        )
       }
       
       # 
@@ -5182,6 +5312,8 @@ apply_changes = function(changesDf) {
         # "genbank_accession_csv"
         if(!is.na(curChangeDf[1,"exemplarAccession"])) {
           .GlobalEnv$newMSL[srcNewTarget,xlsx2dbMap["exemplarAccession"]] = curChangeDf[1,"exemplarAccession"] 
+          # the proposal set this exemplar, even if to the inherited text
+          .GlobalEnv$newMSL[srcNewTarget,".exemplar_from_proposal"] = TRUE
         }
         # exemplar_name
         # NOTE: column does not (yet) exist in [taxonomy_node], only in [load_next_msl##]

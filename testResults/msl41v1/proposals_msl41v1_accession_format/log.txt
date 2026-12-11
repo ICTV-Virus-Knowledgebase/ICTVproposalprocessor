@@ -73,8 +73,8 @@ Wrote: OUTDIR/QC.summary.tsv (20 rows)
 # APPLIED:   7 changes from 2026.007M.N.v1.Jingchuviruses_4nsp_2ng_nf  with WARNING:1 SUCCESS:7 
 # APPLIED:   1 changes from 2026.007P.N.v1.Fimoviridae_1nsp  with WARNING:1 SUCCESS:1 
 # APPLIED:  29 changes from 2026.013S.N.v1.Dicistroviridae_29nsp  with WARNING:7 SUCCESS:29 
-# APPLIED:  23 changes from 2026.015M.N.v2.Phenuiviridae_23nsp  with ERROR:1 WARNING:1 SUCCESS:23 
-# TOTAL  : 208 changes  from 7 proposals  with ERROR:18 WARNING:20 INFO:25 SUCCESS:208 
+# APPLIED:  23 changes from 2026.015M.N.v2.Phenuiviridae_23nsp  with WARNING:2 SUCCESS:23 
+# TOTAL  : 208 changes  from 7 proposals  with ERROR:17 WARNING:21 INFO:25 SUCCESS:208 
 Wrote: OUTDIR/QC.summary.tsv (271 rows)
 Writing  testResults/msl41v1/proposals_msl41v1_accession_format/msl.tsv 
 WROTE   testResults/msl41v1/proposals_msl41v1_accession_format/msl.tsv (22848 rows)
