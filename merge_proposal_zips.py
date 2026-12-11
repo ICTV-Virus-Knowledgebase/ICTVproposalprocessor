@@ -118,7 +118,7 @@ proposalsDf: dict[str, dict[str, Any]] = {}
 proposalsDfColumns: list[str] = []
 changeList: dict[str, list[dict[str, Any]]] = {}
 allChangeDf: list[dict[str, Any]] = []
-vmrAccessions: dict[str, list[tuple[int, Any, Any]]] = {}
+vmrAccessions: dict[str, list[tuple[int, Any, Any, Any]]] = {}
 abolishedAccessions: list[dict[str, Any]] = []
 inChangeLevels: list[str] = []
 
@@ -1265,19 +1265,23 @@ def _taxnode_int(value: Any) -> Any:
         return value
 
 
-def _vmr_matches(accession: Any) -> list[tuple[int, Any, Any]]:
-    matches: list[tuple[int, Any, Any]] = []
+def _vmr_matches(accession: Any) -> list[tuple[int, Any, Any, Any]]:
+    matches: list[tuple[int, Any, Any, Any]] = []
     for key in accession_keys(accession):
         matches.extend(vmrAccessions.get(key, []))
     return sorted(set(matches), key=lambda item: item[0])
 
 
 def find_vmr_accession_matches(accession: Any,
-                               exclude_taxnode_ids: Sequence[Any] = ()) -> list[str]:
+                               exclude_taxnode_ids: Sequence[Any] = (),
+                               additional: bool | None = None) -> list[str]:
     excluded = {_taxnode_int(value) for value in exclude_taxnode_ids if not is_na(value)}
     names: list[str] = []
-    for _, taxnode_id, species in _vmr_matches(accession):
+    for _, taxnode_id, species, isolate_type in _vmr_matches(accession):
         if taxnode_id in excluded or is_na(species):
+            continue
+        # additional = None: every record; True: only "A" records; False: only exemplars
+        if additional is not None and is_additional_isolate(isolate_type) != additional:
             continue
         if rstr(species) not in names:
             names.append(rstr(species))
@@ -1288,7 +1292,7 @@ def vmr_taxon_has_accession(accession: Any, taxnode_ids: Sequence[Any]) -> bool:
     wanted = {_taxnode_int(value) for value in taxnode_ids if not is_na(value)}
     if not wanted:
         return False
-    return any(taxnode_id in wanted for _, taxnode_id, _ in _vmr_matches(accession))
+    return any(match[1] in wanted for match in _vmr_matches(accession))
 
 
 def load_abolished_accessions() -> None:
@@ -1314,17 +1318,19 @@ def load_abolished_accessions() -> None:
     for source in table.rows:
         row = {column: (None if is_na(source.get(column)) or source.get(column) in ("", "NA", "NULL")
                         else source.get(column))
-               for column in ("accession", "species", "virus_name")}
+               for column in ("accession", "species", "virus_name", "isolate_type")}
         # one row per accession key, so lists and versioned values match like VMR accessions
         for key in accession_keys(row["accession"]):
-            entry = (rstr(row["accession"]).strip(), row["species"], row["virus_name"], key)
+            entry = (rstr(row["accession"]).strip(), row["species"], row["virus_name"], row["isolate_type"], key)
             if entry in seen:
                 continue
             seen.add(entry)
             abolishedAccessions.append({"accession": entry[0], "species": entry[1],
-                                        "virus_name": entry[2], "accession_key": key})
+                                        "virus_name": entry[2], "isolate_type": entry[3],
+                                        "accession_key": key})
     if params.verbose:
-        print(f"AbolishedAccessions:  {len(abolishedAccessions)} 4  from  {filename} ")
+        # rows and columns, like R's dim(): accession, species, virus_name, isolate_type, accession_key
+        print(f"AbolishedAccessions:  {len(abolishedAccessions)} 5  from  {filename} ")
 
 
 def find_abolished_accession_matches(accession: Any) -> list[dict[str, Any]]:
@@ -1335,7 +1341,7 @@ def find_abolished_accession_matches(accession: Any) -> list[dict[str, Any]]:
     seen = set()
     for row in abolishedAccessions:
         if row["accession_key"] in keys:
-            entry = (row["accession"], row["species"], row["virus_name"])
+            entry = (row["accession"], row["species"], row["virus_name"], row["isolate_type"])
             if entry not in seen:
                 seen.add(entry)
                 result.append(row)
@@ -1354,6 +1360,11 @@ def format_abolished_accession_matches(matches: Sequence[Mapping[str, Any]]) -> 
 
 def is_pending_accession(accession: Any) -> bool:
     return not is_na(accession) and bool(re.search(r"\bpending\b", rstr(accession), re.I))
+
+
+def is_additional_isolate(isolate_type: Any) -> bool:
+    """True for a VMR "A" record; anything else counts as an exemplar."""
+    return not is_na(isolate_type) and rstr(isolate_type).strip().strip('"').upper() == "A"
 
 
 # ---------------------------------------------------------------------------
@@ -1523,7 +1534,7 @@ def load_reference() -> None:
             raise RuntimeError(f"ERROR: {vmr_filename} contains {len(invalid)} badly formatted accessions")
         for position, row in enumerate(parsed["validAccessions"]):
             vmrAccessions.setdefault(accession_key(row["accession"]), []).append(
-                (position, _taxnode_int(row.get("taxnode_id")), row.get("species_name")))
+                (position, _taxnode_int(row.get("taxnode_id")), row.get("species_name"), row.get("isolate_type")))
     else:
         print(f'[1] "# SKIP VMR LOAD: {vmr_filename}"')
 
@@ -2837,6 +2848,41 @@ def _cur_rows(taxnode_id: Any) -> list[dict[str, Any]]:
     return [] if is_na(taxnode_id) else _cur_by_id.get(taxnode_id, [])
 
 
+def vmr_isolate_types(accession: Any, taxnode_ids: Sequence[Any]) -> list[Any]:
+    """isolate_type of each VMR record of these taxa that holds this accession."""
+    wanted = {_taxnode_int(value) for value in taxnode_ids if not is_na(value)}
+    return [isolate_type for _, taxnode_id, _, isolate_type in _vmr_matches(accession)
+            if taxnode_id in wanted]
+
+
+def dup_matches_only_additional_isolate(row: Mapping[str, Any], accession: Any) -> bool:
+    """True when a newMSL taxon matches this accession only through VMR "A" records.
+
+    That is an inherited taxon whose accession list no proposal in this MSL has set,
+    where the VMR holds every accession it shares with this list, for that taxon, only
+    as additional isolates (its taxonomy accession list is out of date: e.g. JX846613
+    of Silviavirus remus). Each shared accession is judged on its own, so an "A" record
+    for one does not excuse another.
+    """
+    prevId = row.get(".prev_taxnode_id")
+    if is_na(prevId):
+        return False  # created in this MSL: its accession is a proposal's exemplar
+    if row.get(".exemplar_from_proposal") is True:
+        return False  # a proposal in this MSL set its exemplar, even to the same text
+    curRows = _cur_rows(prevId)
+    if not curRows or curRows[0].get("genbank_accession_csv") != row.get("genbank_accession_csv"):
+        return False  # its accession list was changed in this MSL
+    sharedKeys = [key for key in accession_keys(accession)
+                  if key in accession_keys(row.get("genbank_accession_csv"))]
+    if not sharedKeys:
+        return False
+    for key in sharedKeys:
+        types = vmr_isolate_types(key, [prevId])
+        if not types or not all(is_additional_isolate(value) for value in types):
+            return False
+    return True
+
+
 def abolish_taxon(curChangeDf: dict[str, Any], srcNewTarget: dict[str, Any]) -> None:
     """Remove a taxon from newMSL, and record the abolish on curMSL."""
     proposalZip = paste0(_proposal_value(curChangeDf[".code"], "basename"), ".zip")
@@ -3168,12 +3214,19 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                 continue
             # check if accession number was used in a previous VMR but is no longer current
             abolishedMatches = find_abolished_accession_matches(accession)
-            if abolishedMatches:
+            abolishedExemplar = [m for m in abolishedMatches if not is_additional_isolate(m.get("isolate_type"))]
+            abolishedAdditional = [m for m in abolishedMatches if is_additional_isolate(m.get("isolate_type"))]
+            if abolishedExemplar:
                 log_change_error(cur, "ERROR", "CREATE.ABOLISHED_ACC",
                                  f"Change={ACT}, accession number was used previously and is no longer a current VMR accession",
                                  paste0("accession=", accession, ", previousSpecies=",
-                                        format_abolished_accession_matches(abolishedMatches)))
+                                        format_abolished_accession_matches(abolishedExemplar)))
                 continue
+            if abolishedAdditional:
+                log_change_error(cur, "WARNING", "CREATE.ABOLISHED_ADDL_ACC",
+                                 f"Change={ACT}, accession number was an additional isolate (A) in a previous VMR and is no longer a current VMR accession",
+                                 paste0("accession=", accession, ", previousSpecies=",
+                                        format_abolished_accession_matches(abolishedAdditional)))
 
             # check if same accession number already exists
             splitReusesSourceAccession = False
@@ -3182,10 +3235,21 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                     any(accession_list_overlaps([row.get("genbank_accession_csv") for row in srcCurTaxa],
                                                 accession))
                     or vmr_taxon_has_accession(accession, [row.get("taxnode_id") for row in srcCurTaxa]))
-            dupRows = duplicate_accession_rows(accession)
-            vmrDupAccessionTaxa = [] if dupRows else find_vmr_accession_matches(accession)
+            # a taxon that matches only through a VMR "A" record is an additional-isolate duplicate
+            dupRows = [row for row in duplicate_accession_rows(accession)
+                       if not dup_matches_only_additional_isolate(row, accession)]
+            vmrDupAccessionTaxa = [] if dupRows else find_vmr_accession_matches(accession, additional=False)
             if dupRows or vmrDupAccessionTaxa:
-                if splitReusesSourceAccession:
+                # the split exception covers the source's own accession, not one that a
+                # taxon created in this MSL (such as an earlier split child) now has
+                # or that another species has as its VMR exemplar
+                splitSourceIds = {row.get("taxnode_id") for row in srcCurTaxa}
+                dupRowsAreSplitSource = all(row.get(".prev_taxnode_id") in splitSourceIds for row in dupRows)
+                vmrOtherExemplarTaxa = (find_vmr_accession_matches(accession, list(splitSourceIds), additional=False)
+                                        if splitReusesSourceAccession else [])
+                if splitReusesSourceAccession and (
+                        not is_na(srcCurTaxa[0].get(".split_acc_used"))
+                        or (dupRowsAreSplitSource and not vmrOtherExemplarTaxa)):
                     # a split may re-use an accession under a new or same name, but just once
                     if not is_na(srcCurTaxa[0].get(".split_acc_used")):
                         log_change_error(cur, "ERROR", "SPLIT.REUSE_ACC",
@@ -3200,15 +3264,34 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                                          f"Change={ACT}, accession re-used in a split",
                                          paste0("accession=", accession, "; currentName=", srcTaxonName,
                                                 "; proposedName=", destTaxonName))
+                    # the reuse is allowed, but another segment may be another species' "A" record
+                    vmrOtherAdditionalTaxa = find_vmr_accession_matches(accession, list(splitSourceIds),
+                                                                        additional=True)
+                    if vmrOtherAdditionalTaxa:
+                        log_change_error(cur, "WARNING", "CREATE.DUP_ADDL_ACC",
+                                         f"Change={ACT}, accession number is an additional isolate (A) of an existing species in the VMR",
+                                         paste0("accession=", accession, ", existingSpecies=",
+                                                "; ".join(vmrOtherAdditionalTaxa)))
                 else:
                     existing = ("; ".join(rstr(row.get("lineage")) for row in dupRows) if dupRows
                                 else "; ".join(vmrDupAccessionTaxa))
+                    if dupRows and dupRowsAreSplitSource and vmrOtherExemplarTaxa:
+                        # the source matched, but another species' VMR exemplar blocked the reuse
+                        existing = paste0(existing, "; ", "; ".join(vmrOtherExemplarTaxa))
                     log_change_error(cur, "ERROR", "CREATE.DUP_ACC",
                                      f"Change={ACT}, a species with this accession number already exists",
                                      paste0("accession=", accession, ", existingSpecies=", existing))
                     # hard error in FINAL mode
                     if params.processing_mode == "final":
                         continue
+            else:
+                # an "A" (additional isolate) record in the VMR: report, but still create
+                vmrAdditionalTaxa = find_vmr_accession_matches(accession, additional=True)
+                if vmrAdditionalTaxa:
+                    log_change_error(cur, "WARNING", "CREATE.DUP_ADDL_ACC",
+                                     f"Change={ACT}, accession number is an additional isolate (A) of an existing species in the VMR",
+                                     paste0("accession=", accession, ", existingSpecies=",
+                                            "; ".join(vmrAdditionalTaxa)))
 
             # verify that PARENT taxon exists already in newMSL
             if is_na(destParentName):
@@ -3331,6 +3414,7 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
             newTaxon["out_filename"] = ""
             newTaxon["out_notes"] = ""
             newTaxon["out_updated"] = False
+            newTaxon[".exemplar_from_proposal"] = False
             for column in ("is_ref", "is_offical", "is_hidden", "is_deleted", "is_typo", "is_obsolete"):
                 newTaxon[column] = "0"
             newTaxon[".abolish"] = False
@@ -3619,15 +3703,25 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
             accession = cur.get("exemplarAccession")
             # check if accession number was used in a previous VMR but is no longer current
             abolishedMatches = find_abolished_accession_matches(accession)
-            if abolishedMatches:
+            abolishedExemplar = [m for m in abolishedMatches if not is_additional_isolate(m.get("isolate_type"))]
+            abolishedAdditional = [m for m in abolishedMatches if is_additional_isolate(m.get("isolate_type"))]
+            if abolishedExemplar:
                 log_change_error(cur, "ERROR", "MOVE.ABOLISHED_ACC",
                                  f"Change={ACT}, accession number was used previously and is no longer a current VMR accession",
                                  paste0("accession=", accession, ", previousSpecies=",
-                                        format_abolished_accession_matches(abolishedMatches)))
+                                        format_abolished_accession_matches(abolishedExemplar)))
                 continue
+            if abolishedAdditional:
+                log_change_error(cur, "WARNING", "MOVE.ABOLISHED_ADDL_ACC",
+                                 f"Change={ACT}, accession number was an additional isolate (A) in a previous VMR and is no longer a current VMR accession",
+                                 paste0("accession=", accession, ", previousSpecies=",
+                                        format_abolished_accession_matches(abolishedAdditional)))
             # check if same accession number already exists (not checking against ourself)
-            dupRows = duplicate_accession_rows(accession, skip=target)
-            vmrDupAccessionTaxa = [] if dupRows else find_vmr_accession_matches(accession, [srcPrevTaxnodeID])
+            # a taxon that matches only through a VMR "A" record is an additional-isolate duplicate
+            dupRows = [row for row in duplicate_accession_rows(accession, skip=target)
+                       if not dup_matches_only_additional_isolate(row, accession)]
+            vmrDupAccessionTaxa = ([] if dupRows else
+                                   find_vmr_accession_matches(accession, [srcPrevTaxnodeID], additional=False))
             if dupRows or vmrDupAccessionTaxa:
                 existing = ("; ".join(rstr(row.get("lineage")) for row in dupRows) if dupRows
                             else "; ".join(vmrDupAccessionTaxa))
@@ -3635,6 +3729,13 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                                  f"Change={ACT}, a species with this accession number already exists",
                                  paste0("accession=", accession, ", existingSpecies=", existing))
                 continue
+            # an "A" (additional isolate) record of another species in the VMR: report, but still move
+            vmrAdditionalTaxa = find_vmr_accession_matches(accession, [srcPrevTaxnodeID], additional=True)
+            if vmrAdditionalTaxa:
+                log_change_error(cur, "WARNING", "MOVE.DUP_ADDL_ACC",
+                                 f"Change={ACT}, accession number is an additional isolate (A) of an existing species in the VMR",
+                                 paste0("accession=", accession, ", existingSpecies=",
+                                        "; ".join(vmrAdditionalTaxa)))
 
             # verify that PARENT taxon exists already in newMSL
             parents = root_rows() if is_na(destParentName) else newMSL.named(destParentName)
@@ -3739,6 +3840,9 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                                "genomeCoverage"):
                     if not is_na(cur.get(column)):
                         target[XLSX2DB_MAP[column]] = cur[column]
+                        if column == "exemplarAccession":
+                            # the proposal set this exemplar, even if to the inherited text
+                            target[".exemplar_from_proposal"] = True
             # set the lineage of the moved taxon's kids
             moveDiff = diff_lineages(cur.get(".srcLineage"), target.get("lineage"))
             update_lineage(target.get("taxnode_id"), target.get("lineage"),

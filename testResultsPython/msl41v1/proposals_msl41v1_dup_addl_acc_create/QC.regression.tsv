@@ -1,0 +1,3 @@
+subcommittee	code	docx	xlsx	row	change	rank	taxon	level	error	message	notes	scAbbrev	order
+Bacterial viruses (B) proposals	2026.911B	MISSING	2026.911B.N.v1.create_on_A_isolate.xlsx	5	Create new	species	Silviavirus testremus	WARNING	CREATE.DUP_ADDL_ACC	Change=NEW, accession number is an additional isolate (A) of an existing species in the VMR	accession=JX846613, existingSpecies=Silviavirus remus	NA	1
+Bacterial viruses (B) proposals	2026.911B	MISSING	2026.911B.N.v1.create_on_A_isolate.xlsx	5	Create new	species	Silviavirus testremus	SUCCESS	CREATE.OK	Change=NEW, applied successfully	Create species of 'Duplodnaviria;Heunggongvirae;Uroviricota;Caudoviricetes;Herelleviridae;Twortvirinae;Silviavirus;Silviavirus testremus'	NA	1

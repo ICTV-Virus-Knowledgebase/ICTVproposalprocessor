@@ -1,0 +1,26 @@
+# /opt/anaconda3/envs/ictv-proposal-validator-python/bin/python merge_proposal_zips.py --refDir=current_msl/msl41v1 --proposalsDir=testData/msl41v1/proposals_msl41v1_dup_addl_acc_split_two_children --outDir=testResultsPython/msl41v1/proposals_msl41v1_dup_addl_acc_split_two_children --msl --qcTsvRegression=QC.regression.new.tsv 2>&1
+VERSION: msl41v1.20261119.452b163
+Previous taxa: 195370 34  from  current_msl/msl41v1/taxonomy_node_export.utf8.txt 
+WARNING: no host_source column in taxonomy_node dump!!! (Adding)
+# LOAD_PROPOSAL_DOCX( 2026.913B )
+# LOADED:  2026.913B  DOCX with  0  errors/warnings
+# LOAD_PROPOSAL( 2026.913B , NA )
+# LOADED:  2026.913B  XLS with  0  errors/warnings
+# LOADED:  2026.913B 
+# QC start: 2026.913B: proposal loaded (1 out of 1)
+# QCed:      2026.913B  with  0  errors/warnings
+changeList:  2026.913B 
+Wrote: OUTDIR/QC.summary.tsv (0 rows)
+# MERGE PROC: 2026.913B with 2 changes  (1 out of 1)
+# DONE. MERGED 1  proposal(s), skipped 0 ; total changes: 2 
+# APPLIED:   2 changes from 2026.913B.N.v1.split_two_children_same_A  with ERROR:1 WARNING:1 INFO:1 SUCCESS:2 
+# TOTAL  :   2 changes  from 1 proposals  with ERROR:1 WARNING:1 INFO:1 SUCCESS:2 
+Wrote: OUTDIR/QC.summary.tsv (5 rows)
+Writing  testResultsPython/msl41v1/proposals_msl41v1_dup_addl_acc_split_two_children/msl.tsv 
+WROTE   testResultsPython/msl41v1/proposals_msl41v1_dup_addl_acc_split_two_children/msl.tsv (22672 rows)
+Writing  testResultsPython/msl41v1/proposals_msl41v1_dup_addl_acc_split_two_children/QC.docx_summary.tsv 
+WROTE   testResultsPython/msl41v1/proposals_msl41v1_dup_addl_acc_split_two_children/QC.docx_summary.tsv (1)
+Writing  testResultsPython/msl41v1/proposals_msl41v1_dup_addl_acc_split_two_children/msl_load.sql 
+Writing out_* updates for prevMSL
+WROTE    testResultsPython/msl41v1/proposals_msl41v1_dup_addl_acc_split_two_children/msl_load.sql 
+# COMPLETED.
