@@ -2929,8 +2929,26 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
         for row in table.rows:
             row[".split"] = False
             row[".split_kept"] = False
-            for column in (".split_code", ".split_linenum", ".split_actionOrder", ".split_acc_used"):
+            for column in (".split_code", ".split_linenum", ".split_actionOrder"):
                 row[column] = None
+    # A split may re-use each of its source's accessions just once: in a child, or by
+    # keeping it on a split line that keeps the source's name. The claims are kept by
+    # (source taxnode_id, accession key), so a claim on one accession of a source with
+    # several does not block another.
+    splitAccClaims: dict[tuple[Any, str], str] = {}
+
+    def split_acc_claimed_by(sourceIds: Iterable[Any], accession: Any) -> list[str]:
+        """Who claimed (code:linenum) any accession of `accession` from these split sources."""
+        keys = accession_keys(accession)
+        return [splitAccClaims[(sourceId, key)] for sourceId in sourceIds for key in keys
+                if (sourceId, key) in splitAccClaims]
+
+    def claim_split_acc(sourceIds: Iterable[Any], accession: Any, claim: str) -> None:
+        """Record that `claim` (code:linenum) took the accessions of `accession` from these sources."""
+        for sourceId in sourceIds:
+            for key in accession_keys(accession):
+                splitAccClaims.setdefault((sourceId, key), claim)
+
     # ABOLISH of a taxon with kids is deferred until all changes are applied
     for row in newMSL.rows:
         row[".abolish"] = False
@@ -3172,28 +3190,17 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                                      "Change=SPLIT, but 'current taxonomy' doesn't exist",
                                      paste0("currentTaxonomy=", cur.get(".srcLineage")))
                     continue
-                # remember this taxon has been split - may need to obsolete it,
-                # later, if no split directive keeps the old name
-                for row in srcCurTaxa:
-                    row[".split"] = True
-                    row[".split_code"] = code
-                    row[".split_linenum"] = linenum
-                    row[".split_actionOrder"] = order
-                    row[".actionOrder"] = order
-                # mark the newMSL entry we may delete, if not already marked
+                # the newMSL entry we may delete, if not already kept by a same-name split
                 if not srcCurTaxa[0].get(".split_kept"):
                     srcNewTaxa = [row for src in srcCurTaxa for row in newMSL.from_prev(src.get("taxnode_id"))]
-                    if srcNewTaxa:
-                        for row in srcNewTaxa:
-                            row[".split"] = True
-                            row[".split_code"] = code
-                            row[".split_linenum"] = linenum
-                            row[".split_actionOrder"] = order
-                    else:
+                    if not srcNewTaxa:
                         log_change_error(cur, "ERROR", "SPLIT.SRC_NOT_IN_NEW",
                                          "Change=SPLIT, but 'current taxonomy' can not be found in newMSL",
                                          paste0("currentTaxonomy=", cur.get(".srcLineage")))
                         continue
+                # The source is marked as split (to obsolete it later, if no split
+                # directive keeps the old name) only once this child is created, below:
+                # a child rejected by a check must not remove the source.
 
             # check DEST taxon specified
             if is_na(destTaxonName):
@@ -3230,7 +3237,9 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
 
             # check if same accession number already exists
             splitReusesSourceAccession = False
-            if act == "split" and srcCurTaxa and any(row.get(".split") for row in srcCurTaxa):
+            # set when this child takes the split's one re-use of the source accession
+            splitAccUsed = False
+            if act == "split" and srcCurTaxa:
                 splitReusesSourceAccession = (
                     any(accession_list_overlaps([row.get("genbank_accession_csv") for row in srcCurTaxa],
                                                 accession))
@@ -3247,18 +3256,20 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                 dupRowsAreSplitSource = all(row.get(".prev_taxnode_id") in splitSourceIds for row in dupRows)
                 vmrOtherExemplarTaxa = (find_vmr_accession_matches(accession, list(splitSourceIds), additional=False)
                                         if splitReusesSourceAccession else [])
+                splitAccClaimedBy = (split_acc_claimed_by([row.get("taxnode_id") for row in srcCurTaxa], accession)
+                                     if splitReusesSourceAccession else [])
                 if splitReusesSourceAccession and (
-                        not is_na(srcCurTaxa[0].get(".split_acc_used"))
+                        splitAccClaimedBy
                         or (dupRowsAreSplitSource and not vmrOtherExemplarTaxa)):
                     # a split may re-use an accession under a new or same name, but just once
-                    if not is_na(srcCurTaxa[0].get(".split_acc_used")):
+                    if splitAccClaimedBy:
                         log_change_error(cur, "ERROR", "SPLIT.REUSE_ACC",
                                          f"Change={ACT}, accession re-used more than once in a split",
                                          paste0("accession=", accession, "; already reused on ",
-                                                srcCurTaxa[0].get(".split_acc_used")))
+                                                splitAccClaimedBy[0]))
                         continue
-                    for row in srcCurTaxa:
-                        row[".split_acc_used"] = paste0(code, ":", linenum)
+                    # claimed once this child is created, below
+                    splitAccUsed = True
                     if params.tmi:
                         log_change_error(cur, "INFO", "SPLIT.REUSE_ACC",
                                          f"Change={ACT}, accession re-used in a split",
@@ -3421,7 +3432,7 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
             # a new taxon is never the original of a split, even if its parent is (R 992902e)
             newTaxon[".split"] = False
             newTaxon[".split_kept"] = False
-            for column in (".split_code", ".split_linenum", ".split_actionOrder", ".split_acc_used"):
+            for column in (".split_code", ".split_linenum", ".split_actionOrder"):
                 newTaxon[column] = None
             # propagate alternate names/lineages
             if not is_na(destParentTaxon.get(".otherLineage")):
@@ -3451,6 +3462,26 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
             newTaxon["prev_proposals"] = paste0(_proposal_value(code, "basename"), ".zip:", linenum)
             for column in newTaxon:
                 newMSL.add_column(column)
+            if act == "split":
+                # remember the source has been split - may need to obsolete it,
+                # later, if no split directive keeps the old name
+                for row in srcCurTaxa:
+                    row[".split"] = True
+                    row[".split_code"] = code
+                    row[".split_linenum"] = linenum
+                    row[".split_actionOrder"] = order
+                    row[".actionOrder"] = order
+                if splitAccUsed:
+                    claim_split_acc([row.get("taxnode_id") for row in srcCurTaxa], accession,
+                                    paste0(code, ":", linenum))
+                # mark the newMSL entry we may delete, if not already kept
+                if not srcCurTaxa[0].get(".split_kept"):
+                    for src in srcCurTaxa:
+                        for row in newMSL.from_prev(src.get("taxnode_id")):
+                            row[".split"] = True
+                            row[".split_code"] = code
+                            row[".split_linenum"] = linenum
+                            row[".split_actionOrder"] = order
             if act not in inChangeLevels:
                 inChangeLevels.append(act)
             newMSL.append(newTaxon)
@@ -3860,6 +3891,12 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                 # SPLIT= : a split line kept the original name, so the original is not abolished
                 for row in srcPrevTargets:
                     row[".split_kept"] = True
+                # the species keeping the source's name claims the accessions it keeps,
+                # set on this line or (cell left blank) inherited: a later split child
+                # may not re-use them, but may take another of the source's accessions
+                if destTaxonRank == "species":
+                    claim_split_acc([row.get("taxnode_id") for row in srcPrevTargets],
+                                    target.get("genbank_accession_csv"), paste0(code, ":", linenum))
                 target[".split_kept"] = True
                 target[".split_code"] = code
                 target[".split_actionOrder"] = order
