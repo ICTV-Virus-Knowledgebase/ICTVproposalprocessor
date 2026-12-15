@@ -3860,10 +3860,33 @@ apply_changes = function(changesDf) {
   
   #### admin columns ####
   .GlobalEnv$curMSL[,c(".split",".split_kept")] = FALSE
-  .GlobalEnv$curMSL[,c(".split_code",".split_linenum",".split_actionOrder",".split_acc_used")] = NA_character_
+  .GlobalEnv$curMSL[,c(".split_code",".split_linenum",".split_actionOrder")] = NA_character_
 
   .GlobalEnv$newMSL[,c(".split",".split_kept")] = FALSE
-  .GlobalEnv$newMSL[,c(".split_code",".split_linenum",".split_actionOrder",".split_acc_used")] = NA_character_
+  .GlobalEnv$newMSL[,c(".split_code",".split_linenum",".split_actionOrder")] = NA_character_
+
+  # A split may re-use each of its source's accessions just once: in a child, or by
+  # keeping it on a split line that keeps the source's name. The claims (code:linenum)
+  # are named by "<source taxnode_id>|<accession key>", so a claim on one accession
+  # of a source with several does not block another.
+  splitAccClaims = character()
+  # who claimed any accession of `accession` from these split sources
+  split_acc_claimed_by = function(sourceIDs, accession) {
+    keys = accession_keys(accession)
+    claimNames = unlist(lapply(as.character(sourceIDs), function(sourceID) paste(sourceID, keys, sep="|")))
+    unname(splitAccClaims[claimNames[claimNames %in% names(splitAccClaims)]])
+  }
+  # record that `claim` (code:linenum) took the accessions of `accession` from these sources
+  claim_split_acc = function(sourceIDs, accession, claim) {
+    for(sourceID in as.character(sourceIDs)) {
+      for(key in accession_keys(accession)) {
+        claimName = paste(sourceID, key, sep="|")
+        if(!(claimName %in% names(splitAccClaims))) {
+          splitAccClaims[claimName] <<- claim
+        }
+      }
+    }
+  }
   # TRUE once a proposal in this MSL sets the taxon's exemplar accession
   .GlobalEnv$newMSL[,".exemplar_from_proposal"] = FALSE
 
@@ -4175,29 +4198,16 @@ apply_changes = function(changesDf) {
             )
             next;
           }
-          # remember this taxon has been split - may need to 
-          # obsolete it, later, if no split directive keeps the old name
-          
-          # mark original, just in case that's usefule
-          .GlobalEnv$curMSL[srcCurTaxonIdx,".split"] = TRUE
-          .GlobalEnv$curMSL[srcCurTaxonIdx,".split_code"] = code
-          .GlobalEnv$curMSL[srcCurTaxonIdx,".split_linenum"] = linenum
-          .GlobalEnv$curMSL[srcCurTaxonIdx,".split_actionOrder"] = actionOrder
-          .GlobalEnv$curMSL[srcCurTaxonIdx,".actionOrder"] = actionOrder
-          
-          # mark the newMSL entry we may delete, if not already marked
+          # The source is marked as split (to obsolete it later, if no split
+          # directive keeps the old name) only once this child is created, below:
+          # a child rejected by a check must not remove the source.
+
+          # find the newMSL entry we may delete, if not already kept by a same-name split
           if(!.GlobalEnv$curMSL[srcCurTaxonIdx,".split_kept"]) {
             # NOT already seen by SPLIT=, so WE must mark
             #srcNewTaxonIdx=(.GlobalEnv$newMSL$name==as.character(srcTaxonName))
             srcNewTaxonIdx=(.GlobalEnv$newMSL$.prev_taxnode_id==.GlobalEnv$curMSL$taxnode_id[srcCurTaxonIdx])
-            if( sum(srcNewTaxonIdx,na.rm=T)>0) {
-              # mark for possible deletion, if not also flagged for preservation
-              .GlobalEnv$newMSL[srcNewTaxonIdx,".split"] = TRUE 
-              .GlobalEnv$newMSL[srcNewTaxonIdx,".split_code"] = code
-              .GlobalEnv$newMSL[srcNewTaxonIdx,".split_linenum"] = linenum
-              .GlobalEnv$newMSL[srcNewTaxonIdx,".split_actionOrder"] = actionOrder
-            }
-            else {
+            if( sum(srcNewTaxonIdx,na.rm=T)==0) {
               # ERROR can't find src taxon in newMSL
               log_change_error(curChangeDf, "ERROR", "SPLIT.SRC_NOT_IN_NEW", 
                                errorStr="Change=SPLIT, but 'current taxonomy' can not be found in newMSL", 
@@ -4262,9 +4272,10 @@ apply_changes = function(changesDf) {
       # check if same accession number already exists
       #
       splitReusesSourceAccession = FALSE
+      # set when this child takes the split's one re-use of the source accession
+      splitAccUsed = FALSE
       if(curChangeDf$.action == 'split' &&
-         length(srcCurTaxonIdx) > 0 && any(srcCurTaxonIdx, na.rm=TRUE) &&
-         any(.GlobalEnv$curMSL$.split[srcCurTaxonIdx], na.rm=TRUE)) {
+         length(srcCurTaxonIdx) > 0 && any(srcCurTaxonIdx, na.rm=TRUE)) {
         splitSourceTaxnodeIDs = .GlobalEnv$curMSL$taxnode_id[srcCurTaxonIdx]
         sourceTaxonomyAccessions = .GlobalEnv$curMSL$genbank_accession_csv[srcCurTaxonIdx]
         splitReusesSourceAccession = any(
@@ -4292,23 +4303,27 @@ apply_changes = function(changesDf) {
           dupRowsAreSplitSource = all(.GlobalEnv$newMSL$.prev_taxnode_id[which(isDupAccession)] %in% splitSourceTaxnodeIDs)
           vmrOtherExemplarTaxa = find_vmr_accession_matches(curChangeDf$exemplarAccession, splitSourceTaxnodeIDs, additional=FALSE)
         }
+        splitAccClaimedBy = character()
+        if(splitReusesSourceAccession) {
+          splitAccClaimedBy = split_acc_claimed_by(splitSourceTaxnodeIDs, curChangeDf$exemplarAccession)
+        }
         if(splitReusesSourceAccession &&
-           (!all(is.na(.GlobalEnv$curMSL$.split_acc_used[srcCurTaxonIdx])) ||
+           (length(splitAccClaimedBy) > 0 ||
             (dupRowsAreSplitSource && length(vmrOtherExemplarTaxa) == 0))) {
   
           # this is ok for a split to re-use an accession under a new or same name, but just once
-          if( !is.na(.GlobalEnv$curMSL$.split_acc_used[srcCurTaxonIdx]) ) {
+          if( length(splitAccClaimedBy) > 0 ) {
              # can't use it more than once
             log_change_error(curChangeDf, "ERROR", "SPLIT.REUSE_ACC", 
                              errorStr=paste0("Change=",toupper(curChangeDf$.action),", accession re-used more than once in a split"), 
                              notes=paste0("accession=", curChangeDf$exemplarAccession,
-                                    "; already reused on ", .GlobalEnv$curMSL$.split_acc_used[srcCurTaxonIdx])
+                                    "; already reused on ", splitAccClaimedBy[1])
             )
             next;
           } # illegal accession reuse
           else {
-            # record that a split has used this accession
-            .GlobalEnv$curMSL[srcCurTaxonIdx,".split_acc_used"] =paste0(code,":",linenum)
+            # record that a split has used this accession (claimed once this child is created, below)
+            splitAccUsed = TRUE
             if(params$tmi) {
               log_change_error(curChangeDf, "INFO", "SPLIT.REUSE_ACC", 
                                errorStr=paste0("Change=",toupper(curChangeDf$.action),", accession re-used in a split"), 
@@ -4597,7 +4612,7 @@ apply_changes = function(changesDf) {
       newTaxon[1,".abolish"] = FALSE
       # a new taxon is never the original of a split, even if its parent is
       newTaxon[1,c(".split",".split_kept")] = FALSE
-      newTaxon[1,c(".split_code",".split_linenum",".split_actionOrder",".split_acc_used")] = NA_character_
+      newTaxon[1,c(".split_code",".split_linenum",".split_actionOrder")] = NA_character_
       newTaxon[1,".exemplar_from_proposal"] = FALSE
       
       # propagate alternate names/lineages
@@ -4677,6 +4692,29 @@ apply_changes = function(changesDf) {
       newTaxon[1,".prev_taxnode_id"] = NA
       newTaxon[1,"prev_proposals"] = paste0( proposalsDf[code,"basename"],".zip:",linenum) 
       
+      if( curChangeDf$.action == "split") {
+        # remember the source has been split - may need to
+        # obsolete it, later, if no split directive keeps the old name
+        .GlobalEnv$curMSL[srcCurTaxonIdx,".split"] = TRUE
+        .GlobalEnv$curMSL[srcCurTaxonIdx,".split_code"] = code
+        .GlobalEnv$curMSL[srcCurTaxonIdx,".split_linenum"] = linenum
+        .GlobalEnv$curMSL[srcCurTaxonIdx,".split_actionOrder"] = actionOrder
+        .GlobalEnv$curMSL[srcCurTaxonIdx,".actionOrder"] = actionOrder
+        if(splitAccUsed) {
+          claim_split_acc(.GlobalEnv$curMSL$taxnode_id[srcCurTaxonIdx], curChangeDf$exemplarAccession,
+                          paste0(code,":",linenum))
+        }
+        # mark the newMSL entry we may delete, if not already kept by a same-name split
+        if(!.GlobalEnv$curMSL[srcCurTaxonIdx,".split_kept"]) {
+          srcNewTaxonIdx=(.GlobalEnv$newMSL$.prev_taxnode_id==.GlobalEnv$curMSL$taxnode_id[srcCurTaxonIdx])
+          srcNewTaxonIdx[is.na(srcNewTaxonIdx)] = FALSE
+          .GlobalEnv$newMSL[srcNewTaxonIdx,".split"] = TRUE
+          .GlobalEnv$newMSL[srcNewTaxonIdx,".split_code"] = code
+          .GlobalEnv$newMSL[srcNewTaxonIdx,".split_linenum"] = linenum
+          .GlobalEnv$newMSL[srcNewTaxonIdx,".split_actionOrder"] = actionOrder
+        }
+      }
+
       # add new taxon to newMSL
       #if(params$tmi) {print(paste0("rbindlist(newMSL,",newTaxon[1,"taxnode_id"],":",destLineage,")"))}
       .GlobalEnv$newMSL <- rbindlist(list(.GlobalEnv$newMSL,newTaxon),fill=TRUE)
@@ -5358,6 +5396,14 @@ apply_changes = function(changesDf) {
         if(!is.na(srcPrevTaxnodeID)) {
           # SPLIT something that existed in prevMSL
           .GlobalEnv$curMSL[srcPrevTarget,".split_kept"] = TRUE # old copy, just to know
+          # the species keeping the source's name claims the accessions it keeps,
+          # set on this line or (cell left blank) inherited: a later split child
+          # may not re-use them, but may take another of the source's accessions
+          if( destTaxonRank == "species" ) {
+            claim_split_acc(.GlobalEnv$curMSL$taxnode_id[srcPrevTarget],
+                            .GlobalEnv$newMSL$genbank_accession_csv[srcNewTarget],
+                            paste0(code,":",linenum))
+          }
           .GlobalEnv$newMSL[srcNewTarget,".split_kept"] = TRUE  # new copy - don't delete!
           .GlobalEnv$newMSL[srcNewTarget,".split_code"] = code  
           .GlobalEnv$newMSL[srcNewTarget,".split_actionOrder"] = actionOrder  
