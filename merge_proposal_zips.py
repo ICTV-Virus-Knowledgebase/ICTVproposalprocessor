@@ -1295,6 +1295,18 @@ def vmr_taxon_has_accession(accession: Any, taxnode_ids: Sequence[Any]) -> bool:
     return any(match[1] in wanted for match in _vmr_matches(accession))
 
 
+def vmr_exemplar_accessions(taxnode_ids: Sequence[Any]) -> Any:
+    """Accession keys of these taxa's VMR exemplar (not "A") records, ;-separated; None if none."""
+    wanted = {_taxnode_int(value) for value in taxnode_ids if not is_na(value)}
+    if not wanted:
+        return None
+    matches = sorted((position, key) for key, records in vmrAccessions.items()
+                     for position, taxnode_id, _, isolate_type in records
+                     if taxnode_id in wanted and not is_additional_isolate(isolate_type))
+    keys = list(dict.fromkeys(key for _, key in matches))
+    return "; ".join(keys) if keys else None
+
+
 def load_abolished_accessions() -> None:
     global abolishedAccessions
     abolishedAccessions = []
@@ -3893,10 +3905,16 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                     row[".split_kept"] = True
                 # the species keeping the source's name claims the accessions it keeps,
                 # set on this line or (cell left blank) inherited: a later split child
-                # may not re-use them, but may take another of the source's accessions
+                # may not re-use them, but may take another of the source's accessions.
+                # With the cell blank it also keeps its VMR exemplar, which taxonomy_node
+                # may lack or contradict, so it claims both; unless an earlier line in
+                # this MSL set its accession: then the working MSL value is the one kept.
                 if destTaxonRank == "species":
-                    claim_split_acc([row.get("taxnode_id") for row in srcPrevTargets],
-                                    target.get("genbank_accession_csv"), paste0(code, ":", linenum))
+                    srcPrevIds = [row.get("taxnode_id") for row in srcPrevTargets]
+                    claim = paste0(code, ":", linenum)
+                    claim_split_acc(srcPrevIds, target.get("genbank_accession_csv"), claim)
+                    if is_na(cur.get("exemplarAccession")) and target.get(".exemplar_from_proposal") is not True:
+                        claim_split_acc(srcPrevIds, vmr_exemplar_accessions(srcPrevIds), claim)
                 target[".split_kept"] = True
                 target[".split_code"] = code
                 target[".split_actionOrder"] = order
