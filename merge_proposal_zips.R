@@ -669,6 +669,12 @@ accession_key <- function(accession) {
   str_remove(accession, "[.][0-9]*$")
 }
 
+# remove the version from every accession in a cell, keeping segment names and ranges
+#   "DNA-A: MN013784.1; DNA-B: AH009795.1(1.3949)" -> "DNA-A: MN013784; DNA-B: AH009795(1.3949)"
+strip_accession_versions <- function(accessionList) {
+  gsub("\\b((?:[A-Za-z]{2,3}_[A-Za-z]{0,6}|[A-Za-z]{1,6})[0-9]{5,})[.][0-9]+\\b", "\\1", accessionList, perl=TRUE)
+}
+
 # keys for every accession in a ;- or ,-separated list, without segment names, ranges or versions
 #   "DNA-A: MN013784.1; DNA-B: MN013785" -> c("MN013784","MN013785")
 # tokens without a digit ("pending", "NA") are not accessions, so are dropped
@@ -4683,6 +4689,7 @@ apply_changes = function(changesDf) {
         
         # "genbank_accession_csv"
         newTaxon[1,xlsx2dbMap["exemplarAccession"]] = curChangeDf[1,"exemplarAccession"] 
+        newTaxon[1,".exemplar_from_proposal"] = !is.na(curChangeDf[1,"exemplarAccession"])
         # exemplar_name
         # NOTE: column does not (yet) exist in [taxonomy_node], only in [load_next_msl##]
         newTaxon[1,xlsx2dbMap["exemplarName"]] = curChangeDf[1,"exemplarName"] 
@@ -6428,6 +6435,15 @@ write_error_summary(.GlobalEnv$allErrorDf,params$processing_mode != "validate")
 
 #### EXPORT MSL ####
 if(params$export_msl) {
+  #
+  # Load accessions set by a proposal in this MSL without their version
+  # (MN013784.1 -> MN013784). Done here, after all QC, so QC messages keep the
+  # text as submitted. Accessions inherited from the previous MSL are unchanged.
+  #
+  proposalAccIdx = which(.GlobalEnv$newMSL$.exemplar_from_proposal %in% TRUE)
+  .GlobalEnv$newMSL$genbank_accession_csv[proposalAccIdx] =
+    strip_accession_versions(.GlobalEnv$newMSL$genbank_accession_csv[proposalAccIdx])
+
   # 
   # # Export MSL to a TSV that can be easily diff'ed
   # - no taxnode_ids

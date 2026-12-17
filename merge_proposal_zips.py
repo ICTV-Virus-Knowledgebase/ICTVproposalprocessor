@@ -1156,6 +1156,15 @@ def accession_key(accession: str) -> str:
     return re.sub(r"[.][0-9]*$", "", accession, count=1)
 
 
+def strip_accession_versions(accessionList: str) -> str:
+    """Remove the version from every accession in a cell, keeping segment names and ranges.
+
+    "DNA-A: MN013784.1; DNA-B: AH009795.1(1.3949)" -> "DNA-A: MN013784; DNA-B: AH009795(1.3949)"
+    """
+    return re.sub(r"\b((?:[A-Za-z]{2,3}_[A-Za-z]{0,6}|[A-Za-z]{1,6})[0-9]{5,})[.][0-9]+\b",
+                  r"\1", accessionList)
+
+
 # Accession number must be formatted per Genbank Accession format guidelines.
 ACCESSION_FORMAT = re.compile(r"""
     (?:
@@ -3469,6 +3478,7 @@ def apply_changes(changesDf: list[dict[str, Any]]) -> None:
                 for column in ("exemplarAccession", "exemplarName", "Abbrev", "exemplarIsolate",
                                "genomeCoverage"):
                     newTaxon[XLSX2DB_MAP[column]] = cur.get(column)
+                newTaxon[".exemplar_from_proposal"] = not is_na(cur.get("exemplarAccession"))
             newTaxon["lineage"] = destLineage
             newTaxon[".prev_taxnode_id"] = None
             newTaxon["prev_proposals"] = paste0(_proposal_value(code, "basename"), ".zip:", linenum)
@@ -4530,6 +4540,17 @@ def _export_lineage(row: Mapping[str, Any]) -> Any:
     return newmsl_lineage_from_parents(row.get("taxnode_id"))
 
 
+def strip_proposal_accession_versions() -> None:
+    """Load accessions set by a proposal in this MSL without their version.
+
+    MN013784.1 -> MN013784. Called after all QC, so QC messages keep the text as
+    submitted. Accessions inherited from the previous MSL are unchanged.
+    """
+    for row in newMSL.rows:
+        if row.get(".exemplar_from_proposal") is True and not is_na(row.get("genbank_accession_csv")):
+            row["genbank_accession_csv"] = strip_accession_versions(rstr(row["genbank_accession_csv"]))
+
+
 def export_msl_tsv() -> None:
     filename = os.path.join(params.out_dir, "msl.tsv")
     print(f"Writing  {filename} ")
@@ -4771,6 +4792,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for stale in Path(params.out_dir).glob("QC.pretty_summary.?_*.xlsx"):
         stale.unlink(missing_ok=True)
     if params.export_msl:
+        strip_proposal_accession_versions()
         export_msl_tsv()
         export_docx_summary()
         export_sql()
