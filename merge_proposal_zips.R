@@ -759,6 +759,21 @@ vmr_taxon_has_accession <- function(accession, taxnode_ids) {
   )
 }
 
+# accession keys of these taxa's VMR exemplar (not "A") records, ;-separated; NA if none
+vmr_exemplar_accessions <- function(taxnode_ids) {
+  if(!exists("vmrAccessions", envir=.GlobalEnv)) {
+    return(NA_character_)
+  }
+  taxnode_ids = as.character(taxnode_ids[!is.na(taxnode_ids)])
+  matches = (as.character(.GlobalEnv$vmrAccessions$taxnode_id) %in% taxnode_ids) &
+    !is_additional_isolate(.GlobalEnv$vmrAccessions$isolate_type)
+  keys = unique(as.character(.GlobalEnv$vmrAccessions$accession_key[matches & !is.na(matches)]))
+  if(length(keys) == 0) {
+    return(NA_character_)
+  }
+  paste(keys, collapse="; ")
+}
+
 # isolate_type of each VMR record of these taxa that holds this accession
 vmr_isolate_types <- function(accession, taxnode_ids) {
   if(!exists("vmrAccessions", envir=.GlobalEnv)) {
@@ -5398,11 +5413,20 @@ apply_changes = function(changesDf) {
           .GlobalEnv$curMSL[srcPrevTarget,".split_kept"] = TRUE # old copy, just to know
           # the species keeping the source's name claims the accessions it keeps,
           # set on this line or (cell left blank) inherited: a later split child
-          # may not re-use them, but may take another of the source's accessions
+          # may not re-use them, but may take another of the source's accessions.
+          # With the cell blank it also keeps its VMR exemplar, which taxonomy_node
+          # may lack or contradict, so it claims both; unless an earlier line in
+          # this MSL set its accession: then the working MSL value is the one kept.
           if( destTaxonRank == "species" ) {
-            claim_split_acc(.GlobalEnv$curMSL$taxnode_id[srcPrevTarget],
+            srcPrevIDs = .GlobalEnv$curMSL$taxnode_id[srcPrevTarget]
+            claim_split_acc(srcPrevIDs,
                             .GlobalEnv$newMSL$genbank_accession_csv[srcNewTarget],
                             paste0(code,":",linenum))
+            if( is.na(curChangeDf[1,"exemplarAccession"]) &&
+                !isTRUE(any(.GlobalEnv$newMSL$.exemplar_from_proposal[srcNewTarget])) ) {
+              claim_split_acc(srcPrevIDs, vmr_exemplar_accessions(srcPrevIDs),
+                              paste0(code,":",linenum))
+            }
           }
           .GlobalEnv$newMSL[srcNewTarget,".split_kept"] = TRUE  # new copy - don't delete!
           .GlobalEnv$newMSL[srcNewTarget,".split_code"] = code  
